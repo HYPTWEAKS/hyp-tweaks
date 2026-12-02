@@ -134,8 +134,39 @@ function Get-SavedTheme {
     return 'Dark'
 }
 
+function Get-UiSetting([string]$name, $default) {
+    try {
+        if (Test-Path -LiteralPath $script:SettingsPath) {
+            $raw = Get-Content -LiteralPath $script:SettingsPath -Raw -Encoding UTF8
+            if ($raw -and $raw.Trim().Length -gt 0) {
+                $prop = ($raw | ConvertFrom-Json).PSObject.Properties[$name]
+                if ($prop -and $null -ne $prop.Value) { return $prop.Value }
+            }
+        }
+    }
+    catch { }
+    return $default
+}
+
+# settings.json also holds the update flags, so writes merge into the existing file
+# instead of replacing it - a theme switch must not forget a skipped version.
+function Save-UiSetting([string]$name, $value) {
+    try {
+        $bag = [ordered]@{}
+        if (Test-Path -LiteralPath $script:SettingsPath) {
+            $raw = Get-Content -LiteralPath $script:SettingsPath -Raw -Encoding UTF8
+            if ($raw -and $raw.Trim().Length -gt 0) {
+                foreach ($prop in ($raw | ConvertFrom-Json).PSObject.Properties) { $bag[$prop.Name] = $prop.Value }
+            }
+        }
+        $bag[$name] = $value
+        ($bag | ConvertTo-Json) | Set-Content -LiteralPath $script:SettingsPath -Encoding UTF8
+    }
+    catch { }
+}
+
 function Save-UiSettings {
-    try { (@{ Theme = $script:ThemeName } | ConvertTo-Json) | Set-Content -LiteralPath $script:SettingsPath -Encoding UTF8 } catch { }
+    Save-UiSetting 'Theme' $script:ThemeName
 }
 
 $script:ThemeName = Get-SavedTheme
@@ -2971,6 +3002,217 @@ function Show-ProcessTools {
 
 $script:BtnProcess.Add_Click({ param($s, $e) Show-ProcessTools })
 
+# --------------------------------------------------------------------------------
+# updates
+# One request to the GitHub releases API after the window is up. Nothing about the
+# machine is sent. "UpdatesDisabled": true in settings.json turns it off, and a
+# version the user said no to is remembered in "SkippedUpdate" so it is not asked
+# again. A declined offer, a failed request or an offline machine all stay silent.
+# --------------------------------------------------------------------------------
+
+$script:UpdateRepo    = 'HYPTWEAKS/hyp-tweaks'
+$script:UpdateApiUrl  = 'https://api.github.com/repos/' + $script:UpdateRepo + '/releases/latest'
+$script:UpdateStage   = 'idle'      # idle | checking | downloading
+$script:UpdateJob     = $null
+$script:UpdateRelease = $null
+$script:UpdateFile    = $null
+$script:UpdateTimer   = $null
+$script:UpdateTicks   = 0
+
+function ConvertTo-AppVersion([string]$text) {
+    $clean = [string]$text
+    if (-not $clean) { return $null }
+    $clean = $clean.Trim()
+    if ($clean.StartsWith('v') -or $clean.StartsWith('V')) { $clean = $clean.Substring(1) }
+    if ($clean -match '^\d+(\.\d+){0,3}') { $clean = $Matches[0] }
+    try { return [version]$clean } catch { return $null }
+}
+
+function Start-UpdateCheck {
+    if ($script:SelfTest -or $script:UpdateStage -ne 'idle') { return }
+    $disabled = [string](Get-UiSetting 'UpdatesDisabled' $false)
+    if ($disabled -eq 'True' -or $disabled -eq 'true') { return }
+    $script:UpdateStage = 'checking'
+    $script:UpdateJob = Start-Job -Name 'hyp-update-check' -ArgumentList @($script:UpdateApiUrl, ('HYP-Tweaks/' + $script:AppVersion)) -ScriptBlock {
+        param($url, $agent)
+        try {
+            $ProgressPreference = 'SilentlyContinue'
+            $headers = @{ 'User-Agent' = $agent; 'Accept' = 'application/vnd.github+json' }
+            $release = Invoke-RestMethod -Uri $url -Headers $headers -TimeoutSec 15
+            $asset = @($release.assets | Where-Object { $_.name -like '*.exe' } | Select-Object -First 1)
+            [pscustomobject]@{
+                Tag       = [string]$release.tag_name
+                Notes     = [string]$release.body
+                AssetUrl  = if ($asset.Count -gt 0) { [string]$asset[0].browser_download_url } else { '' }
+                AssetName = if ($asset.Count -gt 0) { [string]$asset[0].name } else { '' }
+                Error     = ''
+            }
+        }
+        catch {
+            [pscustomobject]@{ Tag = ''; Notes = ''; AssetUrl = ''; AssetName = ''; Error = $_.Exception.Message }
+        }
+    }
+}
+
+# Decides what the release the check returned means for this copy. Kept apart from
+# the window so the decision can be exercised without showing a dialog.
+function Get-UpdateDecision($release) {
+    if (-not $release) { return @{ Action = 'none'; Reason = 'the check returned nothing' } }
+    if ($release.Error) { return @{ Action = 'none'; Reason = ('the check failed: ' + $release.Error) } }
+    # Tags arrive as v1.0.0; the log lines add their own v, so strip it once here.
+    $label = 'v' + ([string]$release.Tag).Trim().TrimStart('v', 'V')
+    $latest = ConvertTo-AppVersion $release.Tag
+    $current = ConvertTo-AppVersion $script:AppVersion
+    if (-not $latest -or -not $current) {
+        return @{ Action = 'none'; Reason = ('could not read the versions (latest "{0}", current "{1}")' -f $release.Tag, $script:AppVersion); Warn = $true }
+    }
+    if ($latest -le $current) { return @{ Action = 'none'; Reason = ('{0} is the newest release' -f $label) } }
+    if ([string](Get-UiSetting 'SkippedUpdate' '') -eq [string]$release.Tag) {
+        return @{ Action = 'none'; Reason = ('{0} is available but was skipped' -f $label) }
+    }
+    if (-not $release.AssetUrl) { return @{ Action = 'none'; Reason = ('release {0} has no setup attached' -f $label); Warn = $true } }
+    return @{ Action = 'offer'; Reason = ('{0} is available' -f $label) }
+}
+
+function Receive-UpdateJob {
+    if (-not $script:UpdateJob) { return $null }
+    if ($script:UpdateJob.State -eq 'Running' -or $script:UpdateJob.State -eq 'NotStarted') { return $null }
+    $result = $null
+    try { $result = @(Receive-Job -Job $script:UpdateJob -ErrorAction SilentlyContinue) | Select-Object -First 1 } catch { }
+    try { Remove-Job -Job $script:UpdateJob -Force -ErrorAction SilentlyContinue } catch { }
+    $script:UpdateJob = $null
+    return $result
+}
+
+function Show-UpdatePrompt {
+    $release = $script:UpdateRelease
+    $tag = ([string]$release.Tag).Trim()
+    $notes = ([string]$release.Notes).Replace("`r`n", "`n").Trim()
+    if ($notes.Length -gt 1200) { $notes = $notes.Substring(0, 1200).TrimEnd() + ' ...' }
+    $message = 'HYP Tweaks {0} is available - this copy is v{1}.' -f $tag, $script:AppVersion
+    if ($notes) { $message += "`n`n" + $notes }
+    $message += "`n`nDownload and install it now? The window closes while the setup runs and reopens afterwards. Your settings and revert history stay."
+    $answer = [System.Windows.MessageBox]::Show($message, 'HYP Tweaks - update available', 'YesNo', 'Question')
+    if ($answer -ne 'Yes') {
+        Save-UiSetting 'SkippedUpdate' $tag
+        Add-LogLine ('Update {0} skipped - not offered again.' -f $tag)
+        return
+    }
+    Start-UpdateDownload
+}
+
+function Start-UpdateDownload {
+    $release = $script:UpdateRelease
+    $name = [string]$release.AssetName
+    if (-not $name) { $name = 'HYP-Tweaks-Setup.exe' }
+    $target = Join-Path $env:TEMP $name
+    if (Test-Path -LiteralPath $target) { try { Remove-Item -LiteralPath $target -Force -ErrorAction Stop } catch { } }
+    $script:UpdateStage = 'downloading'
+    Add-LogLine ('Downloading {0} from {1}' -f $release.Tag, $release.AssetUrl)
+    try { $script:StatusText.Text = ('Downloading update {0}...' -f $release.Tag) } catch { }
+    $script:UpdateJob = Start-Job -Name 'hyp-update-download' -ArgumentList @([string]$release.AssetUrl, $target, ('HYP-Tweaks/' + $script:AppVersion)) -ScriptBlock {
+        param($url, $path, $agent)
+        try {
+            $ProgressPreference = 'SilentlyContinue'
+            Invoke-WebRequest -Uri $url -OutFile $path -Headers @{ 'User-Agent' = $agent } -UseBasicParsing -TimeoutSec 900
+            [pscustomobject]@{ Path = $path; Error = '' }
+        }
+        catch {
+            [pscustomobject]@{ Path = ''; Error = $_.Exception.Message }
+        }
+    }
+}
+
+function Install-Update {
+    $setup = $script:UpdateFile
+    $tag = [string]$script:UpdateRelease.Tag
+    $dir = Split-Path -Parent $PSScriptRoot
+    $launcher = Join-Path $dir 'HYP Tweaks.cmd'
+    $inPlace = Test-Path -LiteralPath $launcher -PathType Leaf
+
+    # The setup overwrites the files this window is still using, so it runs from a
+    # detached helper that waits for this process to exit, installs silently and
+    # then opens the app again through the usual launcher.
+    $helper = Join-Path $env:TEMP ('hyp-update-{0}.ps1' -f [guid]::NewGuid().ToString('N'))
+    $body = @(
+        '$ErrorActionPreference = ''SilentlyContinue''',
+        ('Wait-Process -Id {0} -Timeout 180' -f $PID),
+        'Start-Sleep -Milliseconds 900',
+        ('$setup = ''{0}''' -f $setup),
+        ('$dest = ''{0}''' -f $dir)
+    )
+    if ($inPlace) {
+        $body += 'Start-Process -FilePath $setup -ArgumentList @(''/S'', ''/D'', ([char]34 + $dest + [char]34)) -Wait'
+    }
+    else {
+        $body += 'Start-Process -FilePath $setup -ArgumentList @(''/S'') -Wait'
+    }
+    $body += 'if (Test-Path -LiteralPath $setup) { Remove-Item -LiteralPath $setup -Force }'
+    if ($inPlace) {
+        $body += ('if (Test-Path -LiteralPath ''{0}'') {{ Start-Process -FilePath ''{0}'' }}' -f $launcher)
+    }
+
+    try {
+        Set-Content -LiteralPath $helper -Value $body -Encoding UTF8
+        Start-Process powershell -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $helper + '"')) -WindowStyle Hidden
+    }
+    catch {
+        Write-AppLog ('could not start the updater: ' + $_.Exception.Message) 'Error'
+        [System.Windows.MessageBox]::Show(('The update could not be started. Run it by hand: ' + $setup), 'HYP Tweaks', 'OK', 'Warning') | Out-Null
+        return
+    }
+    Add-LogLine ('Installing {0} - the window closes now and reopens when it is done.' -f $tag)
+    $script:Window.Close()
+    [Environment]::Exit(0)
+}
+
+function Step-UpdateCheck {
+    if (-not $script:UpdateJob) { return }
+    $result = Receive-UpdateJob
+    if ($null -eq $result) { return }
+
+    if ($script:UpdateStage -eq 'checking') {
+        $script:UpdateStage = 'idle'
+        $decision = Get-UpdateDecision $result
+        if ($decision.Action -ne 'offer') {
+            if ($decision.Warn) { Write-AppLog ('update check: ' + $decision.Reason) 'Warn' }
+            else { Write-AppLog ('update check: ' + $decision.Reason) }
+            return
+        }
+        Write-AppLog ('update check: ' + $decision.Reason)
+        $script:UpdateRelease = $result
+        Show-UpdatePrompt
+        return
+    }
+
+    if ($script:UpdateStage -eq 'downloading') {
+        $script:UpdateStage = 'idle'
+        $path = [string]$result.Path
+        if ($result.Error -or -not $path -or -not (Test-Path -LiteralPath $path)) {
+            $why = 'the file did not arrive'
+            if ($result.Error) { $why = [string]$result.Error }
+            Write-AppLog ('update download failed: ' + $why) 'Error'
+            Update-Footer
+            [System.Windows.MessageBox]::Show(("The update could not be downloaded.`n`n{0}`n`nYou can install it by hand from the releases page." -f $why), 'HYP Tweaks - update failed', 'OK', 'Warning') | Out-Null
+            return
+        }
+        $script:UpdateFile = $path
+        Install-Update
+    }
+}
+
+function Start-UpdateWatcher {
+    if ($script:UpdateTimer) { return }
+    $script:UpdateTimer = New-Object System.Windows.Threading.DispatcherTimer
+    $script:UpdateTimer.Interval = [TimeSpan]::FromSeconds(1)
+    $script:UpdateTimer.Add_Tick({
+        $script:UpdateTicks++
+        if ($script:UpdateTicks -eq 3) { Start-UpdateCheck }
+        Step-UpdateCheck
+    })
+    $script:UpdateTimer.Start()
+}
+
 # ------------------------------------------------------------------- boot ----
 
 function Initialize-AfterShow {
@@ -2980,6 +3222,7 @@ function Initialize-AfterShow {
     Update-CardsWidth
     Start-CardWarmup
     Update-Footer
+    if (-not $SelfTest) { Start-UpdateWatcher }
 }
 
 Apply-Theme $script:ThemeName

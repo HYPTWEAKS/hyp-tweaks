@@ -23,7 +23,9 @@ public partial class App : System.Windows.Application
             }
             else if (args[i].Equals("/D", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
             {
-                target = args[++i];
+                // A caller that passes the path through a process argument list has to
+                // quote it when it contains spaces, so strip the quotes here.
+                target = args[++i].Trim('"');
             }
         }
 
