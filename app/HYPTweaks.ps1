@@ -3366,7 +3366,7 @@ function Install-Update {
     $setup = $script:UpdateFile
     $tag = [string]$script:UpdateRelease.Tag
     $dir = Split-Path -Parent $PSScriptRoot
-    # Installations from 1.0.4 on ship the native HYP Tweaks.exe; older ones only had the .cmd.
+    # Current installations ship the native HYP Tweaks.exe; older ones only had the .cmd.
     $launcher = Join-Path $dir 'HYP Tweaks.exe'
     if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) { $launcher = Join-Path $dir 'HYP Tweaks.cmd' }
     $inPlace = Test-Path -LiteralPath $launcher -PathType Leaf

@@ -99,7 +99,7 @@ public partial class MainWindow : Window
         return names;
     }
 
-    /// <summary>The app entry point: the native exe, or the old .cmd on pre-1.0.5 installs.</summary>
+    /// <summary>The app entry point: the native exe, or the old .cmd from earlier builds.</summary>
     public static string LauncherPath(string dest)
     {
         string exe = Path.Combine(dest, "HYP Tweaks.exe");
@@ -137,7 +137,7 @@ public partial class MainWindow : Window
             using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\HYP Tweaks"))
             {
                 key.SetValue("DisplayName", "HYP Tweaks");
-                key.SetValue("DisplayVersion", "1.0.4");
+                key.SetValue("DisplayVersion", "1.0.0");
                 key.SetValue("Publisher", "HYP");
                 key.SetValue("InstallLocation", dest);
                 key.SetValue("UninstallString", $"\"{uninstallCmd}\"");
