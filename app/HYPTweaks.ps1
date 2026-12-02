@@ -3163,13 +3163,175 @@ function Receive-UpdateJob {
 function Show-UpdatePrompt {
     $release = $script:UpdateRelease
     $tag = ([string]$release.Tag).Trim()
+    $label = 'v' + $tag.TrimStart('v', 'V')
     $notes = ([string]$release.Notes).Replace("`r`n", "`n").Trim()
     if ($notes.Length -gt 1200) { $notes = $notes.Substring(0, 1200).TrimEnd() + ' ...' }
-    $message = 'HYP Tweaks {0} is available - this copy is v{1}.' -f $tag, $script:AppVersion
-    if ($notes) { $message += "`n`n" + $notes }
-    $message += "`n`nDownload and install it now? The window closes while the setup runs and reopens afterwards. Your settings and revert history stay."
-    $answer = [System.Windows.MessageBox]::Show($message, 'HYP Tweaks - update available', 'YesNo', 'Question')
-    if ($answer -ne 'Yes') {
+
+    $script:UpdatePromptAnswer = 'later'
+
+    $win = New-Object System.Windows.Window
+    $win.Title = 'HYP Tweaks - update available'
+    $win.WindowStyle = 'None'
+    $win.AllowsTransparency = $true
+    $win.Background = [System.Windows.Media.Brushes]::Transparent
+    $win.SizeToContent = 'Height'
+    $win.Width = 560
+    $win.ResizeMode = 'NoResize'
+    $win.ShowInTaskbar = $false
+    $win.WindowStartupLocation = 'CenterOwner'
+    $win.FontFamily = $script:AppFont
+    $win.Foreground = Get-ThemeBrush 'Text'
+
+    # The dialog borrows the main window's styles and theme brushes, so it looks like
+    # a part of the app instead of a system message box.
+    if ($script:Window) {
+        $win.Owner = $script:Window
+        foreach ($key in @($script:Window.Resources.Keys)) {
+            try { $win.Resources[$key] = $script:Window.Resources[$key] } catch { }
+        }
+    }
+
+    $frame = New-Object System.Windows.Controls.Grid
+    $frame.Margin = [System.Windows.Thickness]::new(18)
+
+    $shell = New-Object System.Windows.Controls.Border
+    $shell.CornerRadius = [System.Windows.CornerRadius]::new(14)
+    $shell.BorderThickness = [System.Windows.Thickness]::new(1)
+    $shell.BorderBrush = Get-ThemeBrush 'CardBorder'
+    $shell.Background = New-BackgroundBrush $script:Themes[$script:ThemeName]
+    $shadow = New-Object System.Windows.Media.Effects.DropShadowEffect
+    $shadow.BlurRadius = 28
+    $shadow.ShadowDepth = 0
+    $shadow.Opacity = 0.55
+    $shadow.Color = [System.Windows.Media.Colors]::Black
+    $shell.Effect = $shadow
+    $shell.Add_MouseLeftButtonDown({ param($s, $e) try { ([System.Windows.Window]::GetWindow($s)).DragMove() } catch { } })
+    [void]$frame.Children.Add($shell)
+    $win.Content = $frame
+
+    $rows = New-Object System.Windows.Controls.StackPanel
+    $shell.Child = $rows
+
+    $head = New-Object System.Windows.Controls.Grid
+    $head.Margin = [System.Windows.Thickness]::new(22, 20, 16, 0)
+
+    $badge = New-Object System.Windows.Controls.Border
+    $badge.CornerRadius = [System.Windows.CornerRadius]::new(5)
+    $badge.Padding = [System.Windows.Thickness]::new(9, 4, 9, 4)
+    $badge.Background = Get-ThemeBrush 'AccentSoft'
+    $badge.BorderBrush = Get-ThemeBrush 'AccentBorder'
+    $badge.BorderThickness = [System.Windows.Thickness]::new(1)
+    $badge.HorizontalAlignment = 'Left'
+    $badge.VerticalAlignment = 'Center'
+    $badgeText = New-Object System.Windows.Controls.TextBlock
+    $badgeText.Text = 'UPDATE AVAILABLE'
+    $badgeText.FontSize = 10
+    $badgeText.FontWeight = 'SemiBold'
+    $badgeText.Foreground = Get-ThemeBrush 'Accent'
+    $badge.Child = $badgeText
+
+    $close = New-Object System.Windows.Controls.Button
+    if ($win.TryFindResource('WinBtn')) { $close.Style = $win.FindResource('WinBtn') }
+    $close.Content = [char]0x2715
+    $close.Width = 34
+    $close.Height = 30
+    $close.HorizontalAlignment = 'Right'
+    $close.VerticalAlignment = 'Center'
+    $close.ToolTip = 'Not now'
+    $close.Add_Click({ param($s, $e) ([System.Windows.Window]::GetWindow($s)).Close() })
+
+    [void]$head.Children.Add($badge)
+    [void]$head.Children.Add($close)
+    [void]$rows.Children.Add($head)
+
+    $title = New-Object System.Windows.Controls.TextBlock
+    $title.Text = ('HYP Tweaks {0} is available' -f $label)
+    $title.FontSize = 19
+    $title.FontWeight = 'SemiBold'
+    $title.Foreground = Get-ThemeBrush 'Text'
+    $title.TextWrapping = 'Wrap'
+    $title.Margin = [System.Windows.Thickness]::new(22, 14, 22, 0)
+    [void]$rows.Children.Add($title)
+
+    $sub = New-Object System.Windows.Controls.TextBlock
+    $sub.Text = ('You are running v{0}. Installing the update keeps your settings and revert history.' -f $script:AppVersion)
+    $sub.FontSize = 12
+    $sub.Foreground = Get-ThemeBrush 'TextSoft'
+    $sub.TextWrapping = 'Wrap'
+    $sub.LineHeight = 19
+    $sub.Margin = [System.Windows.Thickness]::new(22, 6, 22, 0)
+    [void]$rows.Children.Add($sub)
+
+    if ($notes) {
+        $noteBox = New-Object System.Windows.Controls.Border
+        $noteBox.CornerRadius = [System.Windows.CornerRadius]::new(10)
+        $noteBox.BorderThickness = [System.Windows.Thickness]::new(1)
+        $noteBox.BorderBrush = Get-ThemeBrush 'CardBorder'
+        $noteBox.Background = Get-ThemeBrush 'LogBg'
+        $noteBox.Padding = [System.Windows.Thickness]::new(14, 12, 14, 12)
+        $noteBox.Margin = [System.Windows.Thickness]::new(22, 16, 22, 0)
+
+        $scroll = New-Object System.Windows.Controls.ScrollViewer
+        $scroll.MaxHeight = 210
+        $scroll.VerticalScrollBarVisibility = 'Auto'
+        $scroll.HorizontalScrollBarVisibility = 'Disabled'
+        $noteText = New-Object System.Windows.Controls.TextBlock
+        $noteText.Text = $notes
+        $noteText.FontSize = 11.5
+        $noteText.Foreground = Get-ThemeBrush 'TextSoft'
+        $noteText.TextWrapping = 'Wrap'
+        $noteText.LineHeight = 18
+        $scroll.Content = $noteText
+        $noteBox.Child = $scroll
+        [void]$rows.Children.Add($noteBox)
+    }
+
+    $foot = New-Object System.Windows.Controls.Grid
+    $foot.Margin = [System.Windows.Thickness]::new(22, 18, 22, 20)
+
+    $hint = New-Object System.Windows.Controls.TextBlock
+    $hint.Text = 'The window closes while the setup runs and reopens afterwards.'
+    $hint.FontSize = 11
+    $hint.Foreground = Get-ThemeBrush 'TextDim'
+    $hint.TextWrapping = 'Wrap'
+    $hint.MaxWidth = 250
+    $hint.VerticalAlignment = 'Center'
+    $hint.HorizontalAlignment = 'Left'
+    [void]$foot.Children.Add($hint)
+
+    $btns = New-Object System.Windows.Controls.StackPanel
+    $btns.Orientation = 'Horizontal'
+    $btns.HorizontalAlignment = 'Right'
+    $btns.VerticalAlignment = 'Center'
+
+    $later = New-Object System.Windows.Controls.Button
+    if ($win.TryFindResource('Btn')) { $later.Style = $win.FindResource('Btn') }
+    $later.Content = 'Later'
+    $later.MinWidth = 82
+    $later.Margin = [System.Windows.Thickness]::new(0, 0, 8, 0)
+    $later.Add_Click({ param($s, $e) $script:UpdatePromptAnswer = 'later'; ([System.Windows.Window]::GetWindow($s)).Close() })
+
+    $go = New-Object System.Windows.Controls.Button
+    if ($win.TryFindResource('BtnPrimary')) { $go.Style = $win.FindResource('BtnPrimary') }
+    $go.Content = 'Update now'
+    $go.MinWidth = 118
+    $go.Add_Click({ param($s, $e) $script:UpdatePromptAnswer = 'yes'; ([System.Windows.Window]::GetWindow($s)).Close() })
+
+    [void]$btns.Children.Add($later)
+    [void]$btns.Children.Add($go)
+    [void]$foot.Children.Add($btns)
+    [void]$rows.Children.Add($foot)
+
+    $win.Add_KeyDown({
+        param($s, $e)
+        if ($e.Key -eq 'Escape') { $script:UpdatePromptAnswer = 'later'; $s.Close() }
+        elseif ($e.Key -eq 'Return') { $script:UpdatePromptAnswer = 'yes'; $s.Close() }
+    })
+    $win.Add_Loaded({ param($s, $e) try { $s.Activate() } catch { } })
+
+    [void]$win.ShowDialog()
+
+    if ($script:UpdatePromptAnswer -ne 'yes') {
         Save-UiSetting 'SkippedUpdate' $tag
         Add-LogLine ('Update {0} skipped - not offered again.' -f $tag)
         return
@@ -3263,7 +3425,7 @@ function Step-UpdateCheck {
         }
         Write-AppLog ('update check: ' + $decision.Reason)
         $script:UpdateRelease = $result
-        Show-UpdatePrompt
+        try { Show-UpdatePrompt } catch { Write-AppLog ('update prompt failed: ' + $_.Exception.Message + ' @line ' + $_.InvocationInfo.ScriptLineNumber) 'Error' }
         return
     }
 
