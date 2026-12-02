@@ -1212,6 +1212,50 @@ function Update-ThemeChoices {
         $card.Add_Click({ param($s, $e) Set-ThemeFromUi ([string]$s.Tag) })
         [void]$script:SettingsPanel.Children.Add($card)
     }
+
+    # ---- updates ----
+    # The same check that runs at startup, on demand, so it can be tested without a restart.
+    $upTitle = New-Object System.Windows.Controls.TextBlock
+    $upTitle.Text = 'Updates'
+    $upTitle.FontSize = 16
+    $upTitle.FontWeight = [System.Windows.FontWeights]::SemiBold
+    $upTitle.Foreground = Get-ThemeBrush 'Text'
+    $upTitle.Margin = [System.Windows.Thickness]::new(0, 26, 0, 0)
+    [void]$script:SettingsPanel.Children.Add($upTitle)
+
+    $upSub = New-Object System.Windows.Controls.TextBlock
+    $upSub.Text = ('HYP Tweaks v{0}. The app also asks github.com once at startup, in the background.' -f $script:AppVersion)
+    $upSub.FontSize = 11.5
+    $upSub.TextWrapping = 'Wrap'
+    $upSub.MaxWidth = 640
+    $upSub.Foreground = Get-ThemeBrush 'TextSoft'
+    $upSub.Margin = [System.Windows.Thickness]::new(0, 5, 0, 0)
+    [void]$script:SettingsPanel.Children.Add($upSub)
+
+    $upRow = New-Object System.Windows.Controls.StackPanel
+    $upRow.Orientation = 'Horizontal'
+    $upRow.Margin = [System.Windows.Thickness]::new(0, 12, 0, 0)
+
+    $upBtn = New-Object System.Windows.Controls.Button
+    $upBtn.Style = $script:Window.FindResource('BtnPrimary')
+    $upBtn.Content = 'Check for updates'
+    $upBtn.VerticalAlignment = 'Center'
+    [System.Windows.Automation.AutomationProperties]::SetName($upBtn, 'Check for updates')
+    [System.Windows.Automation.AutomationProperties]::SetAutomationId($upBtn, 'CheckForUpdates')
+    $upBtn.Add_Click({ param($s, $e) Request-UpdateCheck })
+    [void]$upRow.Children.Add($upBtn)
+
+    $script:UpdateStatusText = New-Object System.Windows.Controls.TextBlock
+    $script:UpdateStatusText.Text = $script:UpdateStatusMessage
+    $script:UpdateStatusText.FontSize = 11.5
+    $script:UpdateStatusText.TextWrapping = 'Wrap'
+    $script:UpdateStatusText.MaxWidth = 460
+    $script:UpdateStatusText.VerticalAlignment = 'Center'
+    $script:UpdateStatusText.Foreground = Get-ThemeBrush 'TextSoft'
+    $script:UpdateStatusText.Margin = [System.Windows.Thickness]::new(14, 0, 0, 0)
+    [void]$upRow.Children.Add($script:UpdateStatusText)
+
+    [void]$script:SettingsPanel.Children.Add($upRow)
 }
 
 function Set-ThemeFromUi([string]$name) {
@@ -1255,7 +1299,7 @@ function Show-Tab([string]$name) {
         $script:NavList.SelectedItem = $null
         $script:SuppressNavEvent = $false
         $script:CategoryTitle.Text = 'Settings'
-        $script:CategorySub.Text = 'Themes and the look of the app.'
+        $script:CategorySub.Text = 'Themes, updates and the look of the app.'
         Update-ThemeChoices
     }
     elseif ($script:UiInitialized) {
@@ -3018,6 +3062,9 @@ $script:UpdateRelease = $null
 $script:UpdateFile    = $null
 $script:UpdateTimer   = $null
 $script:UpdateTicks   = 0
+$script:UpdateManual  = $false
+$script:UpdateStatusText = $null
+$script:UpdateStatusMessage = ''
 
 function ConvertTo-AppVersion([string]$text) {
     $clean = [string]$text
@@ -3028,10 +3075,13 @@ function ConvertTo-AppVersion([string]$text) {
     try { return [version]$clean } catch { return $null }
 }
 
-function Start-UpdateCheck {
+function Start-UpdateCheck([switch]$Force) {
     if ($script:SelfTest -or $script:UpdateStage -ne 'idle') { return }
-    $disabled = [string](Get-UiSetting 'UpdatesDisabled' $false)
-    if ($disabled -eq 'True' -or $disabled -eq 'true') { return }
+    # A check the user asked for from Settings ignores the disabled switch in settings.json.
+    if (-not $Force) {
+        $disabled = [string](Get-UiSetting 'UpdatesDisabled' $false)
+        if ($disabled -eq 'True' -or $disabled -eq 'true') { return }
+    }
     $script:UpdateStage = 'checking'
     $script:UpdateJob = Start-Job -Name 'hyp-update-check' -ArgumentList @($script:UpdateApiUrl, ('HYP-Tweaks/' + $script:AppVersion)) -ScriptBlock {
         param($url, $agent)
@@ -3054,9 +3104,35 @@ function Start-UpdateCheck {
     }
 }
 
+# The Settings tab shows the outcome of the last check, so it can also be run by hand
+# without restarting the app.
+function Set-UpdateStatus([string]$text) {
+    $script:UpdateStatusMessage = $text
+    try {
+        if ($script:UpdateStatusText) { $script:UpdateStatusText.Text = $text }
+    }
+    catch { }
+}
+
+function Request-UpdateCheck {
+    if ($script:SelfTest) { return }
+    if ($script:UpdateJob -or $script:UpdateStage -ne 'idle') {
+        Set-UpdateStatus 'A check is already running...'
+        return
+    }
+    $script:UpdateManual = $true
+    Set-UpdateStatus 'Checking github.com for a newer release...'
+    Start-UpdateCheck -Force
+    if (-not $script:UpdateJob) {
+        $script:UpdateManual = $false
+        Set-UpdateStatus 'The update check could not start.'
+    }
+}
+
 # Decides what the release the check returned means for this copy. Kept apart from
-# the window so the decision can be exercised without showing a dialog.
-function Get-UpdateDecision($release) {
+# the window so the decision can be exercised without showing a dialog. A check the
+# user asked for still offers a version they passed on earlier.
+function Get-UpdateDecision($release, [switch]$IgnoreSkipped) {
     if (-not $release) { return @{ Action = 'none'; Reason = 'the check returned nothing' } }
     if ($release.Error) { return @{ Action = 'none'; Reason = ('the check failed: ' + $release.Error) } }
     # Tags arrive as v1.0.0; the log lines add their own v, so strip it once here.
@@ -3067,7 +3143,7 @@ function Get-UpdateDecision($release) {
         return @{ Action = 'none'; Reason = ('could not read the versions (latest "{0}", current "{1}")' -f $release.Tag, $script:AppVersion); Warn = $true }
     }
     if ($latest -le $current) { return @{ Action = 'none'; Reason = ('{0} is the newest release' -f $label) } }
-    if ([string](Get-UiSetting 'SkippedUpdate' '') -eq [string]$release.Tag) {
+    if (-not $IgnoreSkipped -and [string](Get-UiSetting 'SkippedUpdate' '') -eq [string]$release.Tag) {
         return @{ Action = 'none'; Reason = ('{0} is available but was skipped' -f $label) }
     }
     if (-not $release.AssetUrl) { return @{ Action = 'none'; Reason = ('release {0} has no setup attached' -f $label); Warn = $true } }
@@ -3173,7 +3249,13 @@ function Step-UpdateCheck {
 
     if ($script:UpdateStage -eq 'checking') {
         $script:UpdateStage = 'idle'
-        $decision = Get-UpdateDecision $result
+        $manual = $script:UpdateManual
+        $script:UpdateManual = $false
+        $decision = Get-UpdateDecision $result -IgnoreSkipped:$manual
+        $status = [string]$decision.Reason
+        if ($decision.Reason -like 'the check failed*') { $status = 'The check failed. Check your connection and try again.' }
+        elseif ($status) { $status = $status.Substring(0, 1).ToUpperInvariant() + $status.Substring(1) }
+        Set-UpdateStatus $status
         if ($decision.Action -ne 'offer') {
             if ($decision.Warn) { Write-AppLog ('update check: ' + $decision.Reason) 'Warn' }
             else { Write-AppLog ('update check: ' + $decision.Reason) }

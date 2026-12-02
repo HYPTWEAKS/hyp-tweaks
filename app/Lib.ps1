@@ -5,7 +5,7 @@
 # ============================================================================
 
 $script:AppName    = 'HYP Tweaks'
-$script:AppVersion = '1.0.1'
+$script:AppVersion = '1.0.2'
 $script:DataDir    = Join-Path $env:LOCALAPPDATA 'HYP Tweaks'
 $script:LogDir     = Join-Path $script:DataDir 'logs'
 $script:StatePath  = Join-Path $script:DataDir 'state.json'
