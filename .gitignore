@@ -16,3 +16,6 @@ publish_tmp/
 
 # Launcher build leftovers
 launcher/app.ico
+
+# Vendor-only licence tool (kept out of the public repo)
+tools/New-HypLicense.ps1
