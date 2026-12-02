@@ -99,9 +99,17 @@ public partial class MainWindow : Window
         return names;
     }
 
+    /// <summary>The app entry point: the native exe, or the old .cmd on pre-1.0.5 installs.</summary>
+    public static string LauncherPath(string dest)
+    {
+        string exe = Path.Combine(dest, "HYP Tweaks.exe");
+        if (File.Exists(exe)) return exe;
+        return Path.Combine(dest, "HYP Tweaks.cmd");
+    }
+
     public static void CreateShortcuts(string dest)
     {
-        string launcher = Path.Combine(dest, "HYP Tweaks.cmd");
+        string launcher = LauncherPath(dest);
         CreateShortcut(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "HYP Tweaks", launcher, dest);
         string sm = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs", "HYP Tweaks");
         Directory.CreateDirectory(sm);
@@ -120,6 +128,7 @@ public partial class MainWindow : Window
                 + "del \"%USERPROFILE%\\Desktop\\HYP Tweaks.lnk\" >nul 2>&1\r\n"
                 + "rmdir /s /q \"%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\HYP Tweaks\" >nul 2>&1\r\n"
                 + "reg delete \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\HYP Tweaks\" /f >nul 2>&1\r\n"
+                + "reg delete \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\HYP Tweaks.exe\" /f >nul 2>&1\r\n"
                 + "reg delete \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\HYP Tweaks.cmd\" /f >nul 2>&1\r\n"
                 + "start \"\" /b cmd /c \"ping 127.0.0.1 -n 3 >nul & rmdir /s /q \"%INSTALLDIR%\"\"\r\n"
                 + "exit /b 0\r\n";
@@ -132,14 +141,13 @@ public partial class MainWindow : Window
                 key.SetValue("Publisher", "HYP");
                 key.SetValue("InstallLocation", dest);
                 key.SetValue("UninstallString", $"\"{uninstallCmd}\"");
-                string icon = Path.Combine(dest, "HYP Tweaks.ico");
-                key.SetValue("DisplayIcon", File.Exists(icon) ? icon : Path.Combine(dest, "HYP Tweaks.cmd"));
+                key.SetValue("DisplayIcon", LauncherPath(dest));
                 key.SetValue("NoModify", 1, RegistryValueKind.DWord);
                 key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
             }
-            using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\App Paths\HYP Tweaks.cmd"))
+            using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\App Paths\HYP Tweaks.exe"))
             {
-                key.SetValue("", Path.Combine(dest, "HYP Tweaks.cmd"));
+                key.SetValue("", LauncherPath(dest));
                 key.SetValue("Path", dest);
             }
         }
@@ -258,12 +266,12 @@ public partial class MainWindow : Window
 
             // 4. shortcuts
             await Pace(sw, 52, 62, 2.5, t => t < 0.5 ? "Creating shortcuts..." : "Configuring shortcuts...");
-            if (desktop) CreateShortcut(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "HYP Tweaks", Path.Combine(dest, "HYP Tweaks.cmd"), dest);
+            if (desktop) CreateShortcut(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "HYP Tweaks", LauncherPath(dest), dest);
             if (startMenu)
             {
                 string sm = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs", "HYP Tweaks");
                 Directory.CreateDirectory(sm);
-                CreateShortcut(sm, "HYP Tweaks", Path.Combine(dest, "HYP Tweaks.cmd"), dest);
+                CreateShortcut(sm, "HYP Tweaks", LauncherPath(dest), dest);
             }
 
             // 5. shell registration
@@ -287,7 +295,7 @@ public partial class MainWindow : Window
 
             if (launch)
             {
-                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = Path.Combine(dest, "HYP Tweaks.cmd"), UseShellExecute = true }); } catch { }
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = LauncherPath(dest), UseShellExecute = true }); } catch { }
             }
 
             FinishText.Text = $"HYP Tweaks has been installed to:\n{dest}";

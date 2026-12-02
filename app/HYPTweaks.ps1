@@ -2,7 +2,8 @@
 
 # ============================================================================
 #  HYP Tweaks - Windows 10 / 11 optimizer
-#  Run "HYP Tweaks.cmd" from the project root for an elevated launch.
+#  Run "HYP Tweaks.exe" from the install folder (or "HYP Tweaks.cmd" from the
+#  project root) for an elevated launch.
 # ============================================================================
 
 Add-Type -AssemblyName PresentationFramework
@@ -3365,7 +3366,9 @@ function Install-Update {
     $setup = $script:UpdateFile
     $tag = [string]$script:UpdateRelease.Tag
     $dir = Split-Path -Parent $PSScriptRoot
-    $launcher = Join-Path $dir 'HYP Tweaks.cmd'
+    # Installations from 1.0.4 on ship the native HYP Tweaks.exe; older ones only had the .cmd.
+    $launcher = Join-Path $dir 'HYP Tweaks.exe'
+    if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) { $launcher = Join-Path $dir 'HYP Tweaks.cmd' }
     $inPlace = Test-Path -LiteralPath $launcher -PathType Leaf
 
     # The setup overwrites the files this window is still using, so it runs from a

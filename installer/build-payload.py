@@ -11,7 +11,7 @@ def main():
     for dirpath, _, names in os.walk(os.path.join(ROOT, "app")):
         for n in sorted(names):
             files.append(os.path.relpath(os.path.join(dirpath, n), ROOT))
-    files += ["HYP Tweaks.cmd", "README.md", "HYP Tweaks.ico"]
+    files += ["HYP Tweaks.exe", "README.md", "HYP Tweaks.ico"]
 
     with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
         for rel in files:

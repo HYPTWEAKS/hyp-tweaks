@@ -13,3 +13,6 @@ publish_tmp/
 # Tooling / local state
 .freebuff/
 .cloud-attachments/
+
+# Launcher build leftovers
+launcher/app.ico

@@ -6,7 +6,11 @@ Windows PowerShell 5.1 + WPF, and everything is stored locally.
 
 ## Start it
 
-Double-click **`HYP Tweaks.cmd`**. It asks for administrator rights and opens the app.
+Double-click **`HYP Tweaks.exe`**. It asks for administrator rights and opens the app.
+
+The exe is a small native host (`launcher/Launcher.cs`, built by
+`launcher/build-launcher.py`) that starts the WPF app without a console window.
+Running `HYP Tweaks.cmd` from a source checkout does the same thing.
 
 If you launch `app\HYPTweaks.ps1` directly without elevation, the app opens in
 read-only mode: you can browse and plan changes, but applying is blocked.
