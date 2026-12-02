@@ -1,0 +1,15 @@
+# Build output
+installer/bin/
+installer/obj/
+installer/publish_tmp/
+installer/__pycache__/
+__pycache__/
+*.pyc
+
+# Built installer binaries (upload as a GitHub Release asset instead)
+*.exe
+publish_tmp/
+
+# Tooling / local state
+.freebuff/
+.cloud-attachments/
