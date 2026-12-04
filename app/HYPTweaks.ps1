@@ -29,6 +29,7 @@ catch { }
 . (Join-Path $PSScriptRoot 'Catalog.ps1')
 . (Join-Path $PSScriptRoot 'CatalogExtra.ps1')
 . (Join-Path $PSScriptRoot 'DiscordAuth.ps1')
+. (Join-Path $PSScriptRoot 'DiscordPresence.ps1')
 
 Initialize-AppEnvironment
 Initialize-AppTypes
@@ -3575,6 +3576,7 @@ function Initialize-AfterShow {
     Update-Footer
     Update-DiscordBadge
     if (-not $SelfTest) { Start-UpdateWatcher }
+    if (-not $SelfTest) { Start-DiscordPresence }
 }
 
 Apply-Theme $script:ThemeName
@@ -3851,3 +3853,4 @@ if (-not $SelfTest) {
 
 $script:Window.Add_ContentRendered({ Initialize-AfterShow })
 [void]$script:Window.ShowDialog()
+Stop-DiscordPresence
