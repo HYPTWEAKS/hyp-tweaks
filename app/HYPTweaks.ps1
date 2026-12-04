@@ -28,6 +28,7 @@ catch { }
 . (Join-Path $PSScriptRoot 'Lib.ps1')
 . (Join-Path $PSScriptRoot 'Catalog.ps1')
 . (Join-Path $PSScriptRoot 'CatalogExtra.ps1')
+. (Join-Path $PSScriptRoot 'DiscordAuth.ps1')
 
 Initialize-AppEnvironment
 Initialize-AppTypes
@@ -639,6 +640,17 @@ $script:Xaml = @'
                                        Foreground="{DynamicResource CWarn}" />
                         </StackPanel>
                     </Border>
+                    <Border x:Name="DiscordBadge" Background="{DynamicResource CAccentSoft}"
+                            BorderBrush="{DynamicResource CAccentBorder}" BorderThickness="1"
+                            CornerRadius="7" Padding="9,3" Margin="8,0,0,0" VerticalAlignment="Center"
+                            Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE8FA;" FontFamily="Segoe MDL2 Assets" FontSize="9.5"
+                                       Foreground="{DynamicResource CAccent}" VerticalAlignment="Center" Margin="0,0,5,0" />
+                            <TextBlock x:Name="DiscordNameText" Text="" FontSize="9.5" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource CText}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
                     <Border Background="{DynamicResource CAccentSoft}" BorderBrush="{DynamicResource CAccentBorder}"
                             BorderThickness="1" CornerRadius="7" Padding="9,3" Margin="8,0,0,0"
                             VerticalAlignment="Center">
@@ -992,6 +1004,8 @@ $script:BtnLog             = C 'BtnLog'
 $script:BtnClearLog        = C 'BtnClearLog'
 $script:ProTitle           = C 'ProTitle'
 $script:ProText            = C 'ProText'
+$script:DiscordBadge       = C 'DiscordBadge'
+$script:DiscordNameText    = C 'DiscordNameText'
 $script:BtnNavSettings     = C 'BtnNavSettings'
 $script:BtnFilters         = C 'BtnFilters'
 $script:SearchShell        = C 'SearchShell'
@@ -1062,6 +1076,24 @@ function Update-AdminBadge {
         $script:AdminDot.Fill = Get-ThemeBrush 'Warn'
         $script:AdminBadgeText.Text = 'USER MODE'
     }
+}
+
+function Update-DiscordBadge {
+    try {
+        $name = ''
+        if (Get-Command Get-DiscordSession -ErrorAction SilentlyContinue) {
+            $s = Get-DiscordSession
+            if ($s -and $s.username) { $name = [string]$s.username }
+        }
+        if ($name) {
+            $script:DiscordNameText.Text = $name
+            $script:DiscordBadge.Visibility = 'Visible'
+        }
+        else {
+            $script:DiscordBadge.Visibility = 'Collapsed'
+        }
+    }
+    catch { }
 }
 function Show-UpgradeDialog {
     $message = "HYP Tweaks Pro has no apply limit.`n`nThis free build allows {0} applied tweaks in total and {1} are used.`n`nPro is a separate build." -f $script:FreeApplyLimit, (Get-UsedTweaks).Count
@@ -1138,6 +1170,78 @@ $script:ActiveTab = 'tweaks'
 function Update-ThemeChoices {
     if (-not $script:SettingsPanel) { return }
     $script:SettingsPanel.Children.Clear()
+
+    # ---- account (Discord) ----
+    $accTitle = New-Object System.Windows.Controls.TextBlock
+    $accTitle.Text = 'Account'
+    $accTitle.FontSize = 16
+    $accTitle.FontWeight = [System.Windows.FontWeights]::SemiBold
+    $accTitle.Foreground = Get-ThemeBrush 'Text'
+    [void]$script:SettingsPanel.Children.Add($accTitle)
+
+    $accSub = New-Object System.Windows.Controls.TextBlock
+    $accSub.Text = 'Your Discord login and plan. The app requires an active HYP TWEAKS server membership.'
+    $accSub.FontSize = 11.5
+    $accSub.TextWrapping = 'Wrap'
+    $accSub.MaxWidth = 640
+    $accSub.Foreground = Get-ThemeBrush 'TextSoft'
+    $accSub.Margin = [System.Windows.Thickness]::new(0, 5, 0, 12)
+    [void]$script:SettingsPanel.Children.Add($accSub)
+
+    $accCard = New-Object System.Windows.Controls.Border
+    $accCard.Background = Get-ThemeBrush 'Card'
+    $accCard.BorderBrush = Get-ThemeBrush 'CardBorder'
+    $accCard.BorderThickness = [System.Windows.Thickness]::new(1)
+    $accCard.CornerRadius = [System.Windows.CornerRadius]::new(10)
+    $accCard.Padding = [System.Windows.Thickness]::new(16, 14, 16, 14)
+    $accCard.Margin = [System.Windows.Thickness]::new(0, 0, 0, 16)
+
+    $accGrid = New-Object System.Windows.Controls.Grid
+    $c1 = New-Object System.Windows.Controls.ColumnDefinition
+    $c2 = New-Object System.Windows.Controls.ColumnDefinition
+    $c2.Width = [System.Windows.GridLength]::new(0, [System.Windows.GridUnitType]::Auto)
+    [void]$accGrid.ColumnDefinitions.Add($c1)
+    [void]$accGrid.ColumnDefinitions.Add($c2)
+
+    $accStack = New-Object System.Windows.Controls.StackPanel
+    $nameLine = New-Object System.Windows.Controls.TextBlock
+    $nameLine.FontSize = 13
+    $nameLine.FontWeight = [System.Windows.FontWeights]::SemiBold
+    $nameLine.Foreground = Get-ThemeBrush 'Text'
+    try {
+        $s = Get-DiscordSession
+        $dn = if ($s -and $s.username) { [string]$s.username } else { 'Not logged in' }
+        $nameLine.Text = ('Discord: ' + $dn)
+    }
+    catch { $nameLine.Text = 'Discord: unknown' }
+    [void]$accStack.Children.Add($nameLine)
+
+    $planLine = New-Object System.Windows.Controls.TextBlock
+    $planLine.FontSize = 11.5
+    $planLine.Foreground = Get-ThemeBrush 'TextSoft'
+    $planLine.Margin = [System.Windows.Thickness]::new(0, 4, 0, 0)
+    $plan = if (Test-ProBuild) { 'Pro' } else { 'Free' }
+    $planLine.Text = ('Plan: ' + $plan)
+    [void]$accStack.Children.Add($planLine)
+
+    [System.Windows.Controls.Grid]::SetColumn($accStack, 0)
+    [void]$accGrid.Children.Add($accStack)
+
+    $logoutBtn = New-Object System.Windows.Controls.Button
+    $logoutBtn.Style = $script:Window.FindResource('Btn')
+    $logoutBtn.Content = 'Log out'
+    $logoutBtn.VerticalAlignment = 'Center'
+    $logoutBtn.Add_Click({
+        try { if (Get-Command Disconnect-Discord -ErrorAction SilentlyContinue) { Disconnect-Discord } } catch { }
+        try { if (Test-Path -LiteralPath $script:DiscordSessionPath) { Remove-Item -LiteralPath $script:DiscordSessionPath -Force -ErrorAction SilentlyContinue } } catch { }
+        Update-DiscordBadge
+        Update-ThemeChoices
+    })
+    [System.Windows.Controls.Grid]::SetColumn($logoutBtn, 1)
+    [void]$accGrid.Children.Add($logoutBtn)
+
+    $accCard.Child = $accGrid
+    [void]$script:SettingsPanel.Children.Add($accCard)
 
     $title = New-Object System.Windows.Controls.TextBlock
     $title.Text = 'Theme'
@@ -3469,6 +3573,7 @@ function Initialize-AfterShow {
     Update-CardsWidth
     Start-CardWarmup
     Update-Footer
+    Update-DiscordBadge
     if (-not $SelfTest) { Start-UpdateWatcher }
 }
 
@@ -3476,6 +3581,7 @@ Apply-Theme $script:ThemeName
 Show-Tab 'tweaks'
 Rebuild-Nav
 Update-EditionPanel
+Update-DiscordBadge
 Update-Footer
 Add-LogLine ('HYP Tweaks v{0} - log file: {1}' -f $script:AppVersion, $script:LogPath)
 if (-not $script:IsAdmin) {
@@ -3733,6 +3839,14 @@ if ($SelfTest) {
     Write-Host 'SELFTEST OK'
     $script:Window.Close()
     [Environment]::Exit(0)
+}
+
+if (-not $SelfTest) {
+    if (-not (Test-DiscordMembership)) {
+        if (-not (Show-DiscordGate)) {
+            [Environment]::Exit(0)
+        }
+    }
 }
 
 $script:Window.Add_ContentRendered({ Initialize-AfterShow })
