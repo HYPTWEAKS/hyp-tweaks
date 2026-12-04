@@ -11,7 +11,7 @@ place. Pick what you want, press one button, done. Everything can be undone.
 
 ## Install
 
-1. Download **`HYP-Tweaks-Setup-1.0.0.exe`** from the link above.
+1. Download **`HYP-Tweaks-Setup-1.0.1.exe`** from the link above.
 2. Run it and click through the installer. Say yes to the administrator prompt - the
    app needs it to change Windows settings.
 3. Launch **HYP Tweaks** from your desktop or the Start menu.

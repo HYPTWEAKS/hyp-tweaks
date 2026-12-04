@@ -137,7 +137,7 @@ public partial class MainWindow : Window
             using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\HYP Tweaks"))
             {
                 key.SetValue("DisplayName", "HYP Tweaks");
-                key.SetValue("DisplayVersion", "1.0.0");
+                key.SetValue("DisplayVersion", "1.0.1");
                 key.SetValue("Publisher", "HYP");
                 key.SetValue("InstallLocation", dest);
                 key.SetValue("UninstallString", $"\"{uninstallCmd}\"");
