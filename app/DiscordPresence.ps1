@@ -7,6 +7,9 @@
 # ---------------------------------------------------------------------------
 
 if (-not $script:DiscordClientId) { $script:DiscordClientId = '1578387672085303448' }
+# Asset key for the large image shown in Discord. Upload the red HYP Tweaks icon in the
+# Discord Developer Portal (Rich Presence -> Art Assets) under this name.
+if (-not $script:PresenceLargeImage) { $script:PresenceLargeImage = 'hyp_tweaks' }
 $script:PresenceJob = $null
 $script:PresenceEnabled = $true
 
@@ -19,9 +22,10 @@ function Start-DiscordPresence {
         $clientId,
         'Optimizing Windows',
         'HYP Tweaks',
-        'https://discord.gg/uQJJkKcTMq'
+        'https://discord.gg/uQJJkKcTMq',
+        $script:PresenceLargeImage
     ) -ScriptBlock {
-        param($clientId, $stateText, $detailsText, $discordUrl)
+        param($clientId, $stateText, $detailsText, $discordUrl, $largeImage)
         try {
             $pipe = $null
             for ($i = 0; $i -lt 10; $i++) {
@@ -80,6 +84,9 @@ function Start-DiscordPresence {
                 details    = $detailsText
                 state      = $stateText
                 timestamps = @{ start = $startTs }
+            }
+            if ($largeImage) {
+                $activity.assets = @{ large_image = $largeImage; large_text = $detailsText }
             }
             if ($discordUrl) {
                 $activity.buttons = @(@{ label = 'Join Discord'; url = $discordUrl })

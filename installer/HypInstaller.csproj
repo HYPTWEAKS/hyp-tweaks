@@ -10,7 +10,7 @@
     <AssemblyName>HYP Tweaks Setup</AssemblyName>
     <RootNamespace>HypInstaller</RootNamespace>
     <ApplicationIcon>setup.ico</ApplicationIcon>
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
     <Authors>HYP</Authors>
     <Description>Installer for HYP Tweaks</Description>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
